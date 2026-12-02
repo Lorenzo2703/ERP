@@ -1,0 +1,100 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum UnitaMisura {
+  pz
+  kg
+  lt
+  conf
+}
+
+enum TipoMovimento {
+  CARICO
+  SCARICO
+}
+
+model Articolo {
+  id                      String      @id @default(cuid())
+  codice                  String      @unique
+  barcode                 String?     @unique
+  nome                    String
+  categoria               String
+  unitaMisura             UnitaMisura
+  quantitaMilli           Int         @default(0)
+  scortaMinimaMilli       Int
+  prezzoUnitarioCentesimi Int
+  versione                Int         @default(0)
+  updatedAt               DateTime    @updatedAt
+  archivedAt              DateTime?
+  movimenti               Movimento[]
+
+  @@index([archivedAt, nome])
+}
+
+model Movimento {
+  id                      String        @id @default(cuid())
+  articoloId              String
+  articolo                Articolo      @relation(fields: [articoloId], references: [id], onDelete: Restrict)
+  tipo                    TipoMovimento
+  quantitaMilli           Int
+  giacenzaRisultanteMilli Int
+  nota                    String?
+  codice                  String
+  nome                    String
+  unitaMisura             UnitaMisura
+  createdAt               DateTime      @default(now())
+
+  @@index([createdAt])
+  @@index([articoloId])
+}
+
+model Amministratore {
+  id           String     @id @default("admin")
+  username     String     @unique
+  passwordHash String
+  tentativi    Int        @default(0)
+  bloccatoFino DateTime?
+  sessioni     Sessione[]
+}
+
+model Sessione {
+  tokenHash        String         @id
+  amministratoreId String
+  amministratore   Amministratore @relation(fields: [amministratoreId], references: [id], onDelete: Cascade)
+  scadeIl          DateTime
+
+  @@index([scadeIl])
+}
+
+model SessioneScansione {
+  id        String      @id
+  tokenHash String
+  owner     String
+  scadeIl   DateTime
+  scansioni Scansione[]
+
+  @@index([scadeIl])
+}
+
+model Scansione {
+  sessioneId String
+  id         String
+  barcode    String
+  createdAt  DateTime          @default(now())
+  sessione   SessioneScansione @relation(fields: [sessioneId], references: [id], onDelete: Cascade)
+
+  @@id([sessioneId, id])
+}
+
+model ProdottoCatalogo {
+  barcode     String      @id
+  nome        String
+  categoria   String
+  unitaMisura UnitaMisura
+}

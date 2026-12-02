@@ -1,0 +1,17 @@
+/*
+!/package.json
+!/package-lock.json
+!/next.config.ts
+!/tsconfig.json
+!/prisma.config.ts
+!prisma
+!public
+!src
+!/vercel.json
+
+src/generated/prisma
+**/.env*
+**/*.db
+**/*.db-*
+**/*.pem
+**/*.tsbuildinfo
