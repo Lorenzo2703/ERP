@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { flushSync } from "react-dom";
 import { useTheme } from "next-themes";
-import { ArrowDownUp, Bell, ChartNoAxesCombined, ChevronRight, LayoutDashboard, LogOut, Menu, Moon, Package, Sun } from "lucide-react";
+import { ArrowDownUp, Bell, ChartNoAxesCombined, ChevronRight, LayoutDashboard, LogOut, Menu, Moon, Package, Sun, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { logout } from "@/app/actions/auth";
 import { quantity } from "@/lib/numbers";
@@ -20,6 +21,15 @@ const links = [
   { href: "/movimenti", label: "Movimenti", icon: ArrowDownUp },
   { href: "/statistiche", label: "Statistiche", icon: ChartNoAxesCombined },
 ];
+
+const READ_NOTIFICATIONS_KEY = "magazzino:read-low-stock-notifications";
+const DISMISSED_NOTIFICATIONS_KEY = "magazzino:dismissed-low-stock-notifications";
+
+function isNotificationVersionMap(value: unknown): value is Record<string, number> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    && Object.entries(value).every(([articleId, version]) =>
+      articleId.length > 0 && Number.isSafeInteger(version) && version >= 0);
+}
 
 function Navigation({ close }: { close?: () => void }) {
   const pathname = usePathname();
@@ -38,8 +48,17 @@ export function Shell({ username, children }: { username: string; children: Reac
   const { articles, openMovement } = useInventory();
   const [menuOpen, setMenuOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const [readVersions, setReadVersions] = useState<Record<string, number>>({});
+  const readVersionsRef = useRef(readVersions);
+  const [dismissedVersions, setDismissedVersions] = useState<Record<string, number>>({});
+  const dismissedVersionsRef = useRef(dismissedVersions);
+  const [readStateLoaded, setReadStateLoaded] = useState(false);
   const [pending, startTransition] = useTransition();
   const critical = articles.filter((article) => article.quantita <= article.scortaMinima);
+  const notifications = readStateLoaded
+    ? critical.filter((article) => dismissedVersions[article.id] !== article.versione)
+    : critical;
+  const unreadCount = notifications.filter((article) => readVersions[article.id] !== article.versione).length;
   useEffect(() => {
     const refresh = () => { if (document.visibilityState === "visible") router.refresh(); };
     const interval = window.setInterval(refresh, 15_000);
@@ -51,6 +70,97 @@ export function Shell({ username, children }: { username: string; children: Reac
       window.removeEventListener("focus", refresh);
     };
   }, [router]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const saved = window.localStorage.getItem(READ_NOTIFICATIONS_KEY);
+        if (saved !== null) {
+          const parsed: unknown = JSON.parse(saved);
+          if (!isNotificationVersionMap(parsed)) throw new Error("Preferenze notifiche non valide.");
+          readVersionsRef.current = parsed;
+          setReadVersions(parsed);
+        }
+      } catch {
+        toast.error("Preferenze di lettura non caricate. Le notifiche non lette restano disponibili.");
+      } finally {
+        try {
+          const saved = window.localStorage.getItem(DISMISSED_NOTIFICATIONS_KEY);
+          if (saved !== null) {
+            const parsed: unknown = JSON.parse(saved);
+            if (!isNotificationVersionMap(parsed)) throw new Error("Preferenze notifiche non valide.");
+            dismissedVersionsRef.current = parsed;
+            setDismissedVersions(parsed);
+          }
+        } catch {
+          toast.error("Preferenze di rimozione non caricate. Le notifiche restano disponibili.");
+        } finally {
+          setReadStateLoaded(true);
+        }
+      }
+    });
+    return () => window.clearTimeout(timer);
+  }, []);
+  function markNotificationRead(articleId: string, version: number) {
+    const updated = { ...readVersionsRef.current, [articleId]: version };
+    readVersionsRef.current = updated;
+    setReadVersions(updated);
+    try {
+      window.localStorage.setItem(READ_NOTIFICATIONS_KEY, JSON.stringify(updated));
+    } catch {
+      toast.error("Notifica segnata come letta, ma la preferenza non è stata salvata.");
+    }
+  }
+  function dismissNotification(articleId: string, version: number) {
+    const updated = { ...dismissedVersionsRef.current, [articleId]: version };
+    dismissedVersionsRef.current = updated;
+    setDismissedVersions(updated);
+    try {
+      window.localStorage.setItem(DISMISSED_NOTIFICATIONS_KEY, JSON.stringify(updated));
+    } catch {
+      toast.error("Warning rimosso, ma la preferenza non è stata salvata.");
+    }
+  }
+  function toggleTheme(button: HTMLButtonElement) {
+    const nextTheme = resolvedTheme === "dark" ? "light" : "dark";
+    if (!document.startViewTransition) {
+      setTheme(nextTheme);
+      return;
+    }
+
+    const bounds = button.getBoundingClientRect();
+    const x = bounds.left + bounds.width / 2;
+    const y = bounds.top + bounds.height / 2;
+    const radius = Math.ceil(Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    ));
+    const root = document.documentElement;
+    const clearTransitionStyles = () => {
+      root.classList.remove("theme-view-transition");
+      root.style.removeProperty("--theme-reveal-x");
+      root.style.removeProperty("--theme-reveal-y");
+      root.style.removeProperty("--theme-reveal-radius");
+    };
+
+    root.classList.add("theme-view-transition");
+    root.style.setProperty("--theme-reveal-x", `${x}px`);
+    root.style.setProperty("--theme-reveal-y", `${y}px`);
+    root.style.setProperty("--theme-reveal-radius", `${radius}px`);
+
+    try {
+      const transition = document.startViewTransition(() => {
+        flushSync(() => setTheme(nextTheme));
+      });
+      void transition.finished.then(clearTransitionStyles, (error: unknown) => {
+        clearTransitionStyles();
+        console.error("Transizione del tema non completata:", error);
+      });
+    } catch (error) {
+      clearTransitionStyles();
+      console.error("Transizione del tema non avviata:", error);
+      setTheme(nextTheme);
+    }
+  }
   return (
     <div className="min-h-screen">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-56 flex-col border-r bg-sidebar md:flex">
@@ -73,23 +183,35 @@ export function Shell({ username, children }: { username: string; children: Reac
             <span className="text-sm font-medium">{links.find((link) => link.href === pathname)?.label ?? "Magazzino"}</span>
           </div>
           <div className="flex items-center gap-1 sm:gap-2">
-            <Button size="icon" variant="ghost" aria-label="Cambia tema" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>
+            <Button size="icon" variant="ghost" aria-label="Cambia tema" onClick={(event) => toggleTheme(event.currentTarget)}>
               <Sun className="size-4 dark:hidden" /><Moon className="hidden size-4 dark:block" />
             </Button>
             <Popover open={alertsOpen} onOpenChange={setAlertsOpen}>
               <PopoverTrigger asChild>
-                <Button size="icon" variant="ghost" className="relative" aria-label={`Notifiche scorte: ${critical.length} articoli`}>
+                <Button size="icon" variant="ghost" className="relative" aria-label={readStateLoaded
+                  ? `Notifiche scorte: ${notifications.length} articoli, ${unreadCount} non lette`
+                  : `Notifiche scorte: ${critical.length} articoli`}>
                   <Bell className="size-4" />
-                  {critical.length > 0 && <span className="absolute right-0 top-0 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-white">{critical.length}</span>}
+                  {(readStateLoaded ? unreadCount : critical.length) > 0 && <span className="absolute right-0 top-0 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-white">{readStateLoaded ? unreadCount : critical.length}</span>}
                 </Button>
               </PopoverTrigger>
               <PopoverContent align="end" className="w-[min(360px,calc(100vw-2rem))] p-0">
-                <div className="flex items-center justify-between border-b p-4"><p className="text-sm font-semibold">Articoli da riordinare</p><Badge variant="secondary">{critical.length}</Badge></div>
+                <div className="flex items-center justify-between border-b p-4"><p className="text-sm font-semibold">Articoli da riordinare</p><Badge variant="secondary">{notifications.length} · {unreadCount} non lette</Badge></div>
                 <div className="max-h-80 overflow-y-auto">
-                  {!critical.length && <p className="p-5 text-sm text-muted-foreground">Nessun articolo sotto scorta. Tutto in ordine.</p>}
-                  {critical.map((article) => <div key={article.id} className="flex items-center justify-between gap-3 border-b p-4 last:border-0">
+                  {!notifications.length && <p className="p-5 text-sm text-muted-foreground">{critical.length
+                    ? "Nessuna notifica da mostrare. Gli avvisi attivi restano nella panoramica."
+                    : "Nessun articolo sotto scorta. Tutto in ordine."}</p>}
+                  {notifications.map((article) => <div key={article.id} className="flex items-center justify-between gap-3 border-b p-4 last:border-0">
                     <div className="min-w-0"><p className="truncate text-sm font-medium">{article.nome}</p><p className="text-xs text-muted-foreground">{quantity(article.quantita)} / {quantity(article.scortaMinima)} {article.unitaMisura}</p></div>
-                    <Button size="sm" variant="outline" onClick={() => { setAlertsOpen(false); openMovement(article, "CARICO"); }}>Rifornisci</Button>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {readVersions[article.id] === article.versione
+                        ? <>
+                          <span className="sr-only">Notifica letta</span>
+                          <Button size="sm" variant="destructive" aria-label={`Elimina warning ${article.nome}`} onClick={() => dismissNotification(article.id, article.versione)}><Trash2 className="size-3.5" />Elimina</Button>
+                        </>
+                        : <Button size="sm" variant="ghost" aria-label={`Segna ${article.nome} come letta`} disabled={!readStateLoaded} onClick={() => markNotificationRead(article.id, article.versione)}>Segna come letta</Button>}
+                      <Button size="sm" variant="outline" onClick={() => { setAlertsOpen(false); openMovement(article, "CARICO"); }}>Rifornisci</Button>
+                    </div>
                   </div>)}
                 </div>
               </PopoverContent>
