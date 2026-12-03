@@ -43,14 +43,14 @@ try {
   if (password !== confirmation) throw new Error("Le password non coincidono.");
   const passwordHash = await hashPassword(password);
   await db.$transaction([
-    db.sessione.deleteMany(),
+    db.sessione.deleteMany({ where: { amministratoreId: "admin" } }),
     db.amministratore.upsert({
       where: { id: "admin" },
       create: { id: "admin", username, passwordHash },
       update: { username, passwordHash, tentativi: 0, bloccatoFino: null },
     }),
   ]);
-  console.log("Amministratore configurato. Tutte le sessioni precedenti sono state revocate.");
+  console.log("Amministratore principale configurato. Le sue sessioni precedenti sono state revocate; gli altri account sono conservati.");
 } finally {
   await db.$disconnect();
 }

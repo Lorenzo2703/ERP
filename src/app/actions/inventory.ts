@@ -16,6 +16,7 @@ function refresh() {
   revalidatePath("/articoli");
   revalidatePath("/movimenti");
   revalidatePath("/statistiche");
+  revalidatePath("/attivita");
 }
 
 function failure(error: unknown): ActionResult {
@@ -29,11 +30,11 @@ function failure(error: unknown): ActionResult {
 }
 
 export async function saveArticleAction(raw: unknown, identity?: unknown): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   let result;
   try {
     const parsedIdentity = identity === undefined ? undefined : identitySchema.parse(identity);
-    result = useSupabase ? await saveCloudArticle(raw, parsedIdentity) : await saveArticle((await import("@/lib/prisma")).prisma, raw, parsedIdentity);
+    result = useSupabase ? await saveCloudArticle(raw, parsedIdentity) : await saveArticle((await import("@/lib/prisma")).prisma, raw, parsedIdentity, user);
   } catch (error) {
     return failure(error);
   }
@@ -42,10 +43,10 @@ export async function saveArticleAction(raw: unknown, identity?: unknown): Promi
 }
 
 export async function movementAction(raw: unknown): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   let result;
   try {
-    result = useSupabase ? await recordCloudMovement(raw) : await recordMovement((await import("@/lib/prisma")).prisma, raw);
+    result = useSupabase ? await recordCloudMovement(raw) : await recordMovement((await import("@/lib/prisma")).prisma, raw, user);
   } catch (error) {
     return failure(error);
   }
@@ -54,11 +55,11 @@ export async function movementAction(raw: unknown): Promise<ActionResult> {
 }
 
 export async function archiveAction(raw: unknown): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   try {
     const identity = identitySchema.parse(raw);
     if (useSupabase) await archiveCloudArticle(identity.id, identity.versione);
-    else await archiveArticle((await import("@/lib/prisma")).prisma, identity.id, identity.versione);
+    else await archiveArticle((await import("@/lib/prisma")).prisma, identity.id, identity.versione, user);
   } catch (error) {
     return failure(error);
   }

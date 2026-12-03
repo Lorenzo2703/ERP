@@ -5,7 +5,7 @@ import { unstable_rethrow, usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { flushSync } from "react-dom";
 import { useTheme } from "next-themes";
-import { ArrowDownUp, Bell, ChartNoAxesCombined, ChevronRight, LayoutDashboard, LogOut, Menu, Moon, Package, Sun, Trash2 } from "lucide-react";
+import { ArrowDownUp, Bell, ChartNoAxesCombined, ChevronRight, ClipboardList, LayoutDashboard, LogOut, Menu, Moon, Package, Sun, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { logout } from "@/app/actions/auth";
 import { quantity } from "@/lib/numbers";
@@ -20,6 +20,8 @@ const links = [
   { href: "/articoli", label: "Articoli", icon: Package },
   { href: "/movimenti", label: "Movimenti", icon: ArrowDownUp },
   { href: "/statistiche", label: "Statistiche", icon: ChartNoAxesCombined },
+  { href: "/utenti", label: "Utenti", icon: Users },
+  { href: "/attivita", label: "Registro attività", icon: ClipboardList },
 ];
 
 const READ_NOTIFICATIONS_KEY = "magazzino:read-low-stock-notifications";

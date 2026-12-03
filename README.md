@@ -1,6 +1,6 @@
 # Magazzino · ERP
 
-ERP per un piccolo negozio, con interfaccia italiana e tema chiaro/scuro. Quattro pagine: **Panoramica**, **Articoli**, **Movimenti**, **Statistiche**.
+ERP per un piccolo negozio, con interfaccia italiana e tema chiaro/scuro. Pagine: **Panoramica**, **Articoli**, **Movimenti**, **Statistiche**, **Utenti**, **Registro attività**.
 
 Next.js App Router con TypeScript, Tailwind CSS, shadcn/ui (Radix), Lucide, Sonner, Zod e react-hook-form. Prisma 7 con adapter better-sqlite3 salva tutti i dati nel file **dev.db** nella radice del progetto. Non servono account cloud, container o database esterni.
 
@@ -17,7 +17,7 @@ Lo schema e il codice cloud sono predisposti, ma non applicati automaticamente. 
    insert into erp_private.admin (user_id) values ('UUID-DELL-UTENTE');
    ```
 
-   La tabella privata consente un solo amministratore. Per sostituirlo serve un intervento amministrativo; non creare policy permissive e non esporre la tabella privata.
+   Dopo lo schema scanner applica anche la [migrazione multiutente e registro attività](supabase/migrations/20261203143000_users_audit.sql), prima di avviare questa versione dell'app. Rimuove il vincolo di singolo amministratore senza sostituire l'account esistente; non creare policy permissive e non esporre la tabella privata.
 3. Ferma il server locale e ogni altro processo che modifica `dev.db`. Crea un backup nuovo senza sovrascrivere quello conservato:
 
    ```powershell
@@ -34,6 +34,27 @@ Il passaggio non migra password o sessioni locali. Le policy Auth, durata delle 
 Se la verifica accesso segnala `PGRST002`, il servizio API non riesce a caricare la cache dello schema: non significa che l'UUID amministratore sia errato. Nel SQL Editor esegui `NOTIFY pgrst, 'reload schema';` e riprova. Se persiste, controlla stato e log del progetto Supabase e ripristina il servizio API/database prima di modificare utenti o policy.
 
 La UI utilizza la palette **Neutral di shadcn/ui** tramite token CSS condivisi, anche per badge, KPI e toast. Gli esauriti usano `destructive`; gli articoli disponibili usano `secondary`. I soli token aggiuntivi `warning` e `warning-foreground` mantengono gli alert ambra richiesti, con valori dedicati ai temi chiaro e scuro.
+
+## Utenti e registro attività
+
+Ogni persona usa credenziali proprie; **tutti gli account autorizzati sono amministratori a pieno titolo**, inclusa la possibilità di aggiungere altri amministratori e consultare il registro.
+
+### Aggiornamento di un'installazione esistente
+
+- **Supabase:** prima di distribuire il codice aggiornato, esegui una sola volta nel SQL Editor la [migrazione utenti e registro](supabase/migrations/20261203143000_users_audit.sql), dopo le tre migrazioni precedenti. L'account già autorizzato resta abilitato. Non rieseguire lo schema iniziale e non resettare il database.
+- **SQLite:** dopo un backup, esegui `npm run db:generate` e `npm run db:migrate`. La migrazione aggiunge soltanto il registro; account, sessioni e inventario esistenti sono conservati.
+- Riavvia l'app dopo l'aggiornamento. Se la migrazione cloud manca, il login segnala esplicitamente che non può registrare l'accesso: applica la migrazione, non disabilitare i controlli.
+
+### Aggiungere una persona
+
+- **Supabase:** nel dashboard, Authentication → Users, crea un account email/password confermato e copia il suo UUID. Nell'ERP apri **Utenti**, incolla l'UUID e premi **Aggiungi amministratore**. La sola creazione in Auth non concede accesso al magazzino. Mantieni disabilitata la registrazione pubblica; nessuna chiave service-role viene aggiunta all'app.
+- **SQLite:** apri **Utenti** e inserisci un nome utente univoco e una password di 12–128 caratteri. Le password sono salvate solo come hash. Il comando `npm run admin:setup` continua a configurare il solo account principale, revocandone le sessioni senza eliminare gli altri account o le loro sessioni.
+
+Il **Registro attività** mostra le ultime 200 operazioni con utente, data italiana, tipo e dettagli: creazione/modifica/archiviazione articoli, carichi (inclusi iniziali), scarichi e rettifiche, account aggiunti, accessi riusciti dall'app e uscite richieste. Ogni modifica di inventario e la sua registrazione sono atomiche: se il registro non può essere scritto, l'operazione non viene salvata. Su Supabase i trigger coprono anche le chiamate RPC dirette; l'autore deriva dall'identità autenticata, non dal modulo. Il registro è di sola lettura nell'app e per i client Supabase.
+
+Lo storico precedente alla migrazione non può essere attribuito retroattivamente; seed e importazioni amministrative sono segnati come **Sistema**. Una richiesta di uscita cloud viene registrata prima di contattare Auth e non dimostra da sola la revoca riuscita; scadenze automatiche e login effettuati fuori dall'app non vengono registrati da questa vista. Per gli eventi Auth completi usa i log Supabase. Non vengono memorizzati password o token nel registro.
+
+L'esportazione `supabase:export` resta limitata all'inventario: non trasferisce account né registro attività SQLite. Conserva il backup locale se serve consultare il registro precedente al cutover. L'importazione SQL nel cloud genera voci **Sistema**, senza attribuire gli eventi importati agli utenti originali.
 
 ## Prerequisiti
 

@@ -18,14 +18,14 @@ export async function currentUser() {
       throw new Error("Verifica autorizzazione Supabase temporaneamente non disponibile.");
     }
     if (result.data !== true) return null;
-    return { username: user.email ?? "Amministratore" };
+    return { id: user.id, username: user.email ?? "Amministratore" };
   }
   const { prisma } = await import("./prisma");
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
   const session = await prisma.sessione.findUnique({
     where: { tokenHash: tokenHash(token) },
-    include: { amministratore: { select: { username: true } } },
+    include: { amministratore: { select: { id: true, username: true } } },
   });
   return session && session.scadeIl > new Date() ? session.amministratore : null;
 }

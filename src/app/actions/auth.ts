@@ -1,6 +1,7 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
+import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SESSION_COOKIE } from "@/lib/auth";
@@ -8,6 +9,7 @@ import { verifyPassword, tokenHash } from "@/lib/credentials";
 import { loginSchema, type ActionResult } from "@/lib/validation";
 import { useSupabase } from "@/lib/backend";
 import { createClient } from "@/lib/server";
+import { writeAudit } from "@/lib/audit";
 
 export async function login(raw: unknown): Promise<ActionResult> {
   const parsed = loginSchema.safeParse(raw);
@@ -29,6 +31,12 @@ export async function login(raw: unknown): Promise<ActionResult> {
         await client.auth.signOut();
         return { ok: false, message: "Accesso non autorizzato." };
       }
+      const audit = await client.rpc("erp_log_auth", { p_action: "ACCESSO" });
+      if (audit.error) {
+        console.error("Registrazione accesso non disponibile:", audit.error.code);
+        await client.auth.signOut();
+        return { ok: false, message: "Registrazione accesso non disponibile. Riprova." };
+      }
       return { ok: true, message: "Accesso effettuato." };
     } catch {
       return { ok: false, message: "Accesso non disponibile. Controlla la configurazione e riprova." };
@@ -39,8 +47,8 @@ export async function login(raw: unknown): Promise<ActionResult> {
   let token: string;
   let expiration: Date;
   try {
-    const admin = await prisma.amministratore.findUnique({ where: { id: "admin" } });
-    if (!admin) return { ok: false, message: "Amministratore non configurato. Esegui npm run admin:setup nel terminale." };
+    const admin = await prisma.amministratore.findUnique({ where: { username: parsed.data.username } });
+    if (!admin) return { ok: false, message: "Username o password non corretti." };
     if (admin.bloccatoFino && admin.bloccatoFino > new Date()) {
       return { ok: false, message: "Troppi tentativi. Riprova tra 15 minuti." };
     }
@@ -60,11 +68,12 @@ export async function login(raw: unknown): Promise<ActionResult> {
     }
     token = randomBytes(32).toString("hex");
     expiration = new Date(Date.now() + 8 * 60 * 60_000);
-    await prisma.$transaction([
-      prisma.amministratore.update({ where: { id: admin.id }, data: { tentativi: 0, bloccatoFino: null } }),
-      prisma.sessione.deleteMany({ where: { scadeIl: { lte: new Date() } } }),
-      prisma.sessione.create({ data: { tokenHash: tokenHash(token), amministratoreId: admin.id, scadeIl: expiration } }),
-    ]);
+    await prisma.$transaction(async (tx) => {
+      await tx.amministratore.update({ where: { id: admin.id }, data: { tentativi: 0, bloccatoFino: null } });
+      await tx.sessione.deleteMany({ where: { scadeIl: { lte: new Date() } } });
+      await tx.sessione.create({ data: { tokenHash: tokenHash(token), amministratoreId: admin.id, scadeIl: expiration } });
+      await writeAudit(tx, admin, "ACCESSO", "Accesso effettuato");
+    });
   } catch (error) {
     console.error("Errore autenticazione:", error instanceof Error ? error.name : "Errore sconosciuto");
     return { ok: false, message: "Accesso non disponibile. Controlla il database e riprova." };
@@ -79,13 +88,29 @@ export async function login(raw: unknown): Promise<ActionResult> {
 export async function logout() {
   if (useSupabase) {
     const client = await createClient();
-    await client.auth.signOut();
+    const { data: { user }, error: userError } = await client.auth.getUser();
+    if (userError && !isAuthSessionMissingError(userError)) throw new Error("Verifica sessione non disponibile.");
+    if (user) {
+      const audit = await client.rpc("erp_log_auth", { p_action: "USCITA" });
+      if (audit.error) throw new Error("Registrazione uscita non disponibile.");
+    }
+    const { error } = await client.auth.signOut();
+    if (error) throw new Error("Uscita non riuscita.");
     redirect("/accedi");
   }
   const { prisma } = await import("@/lib/prisma");
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
-  if (token) await prisma.sessione.deleteMany({ where: { tokenHash: tokenHash(token) } });
+  if (token) await prisma.$transaction(async (tx) => {
+    const session = await tx.sessione.findUnique({
+      where: { tokenHash: tokenHash(token) },
+      include: { amministratore: true },
+    });
+    if (session && session.scadeIl > new Date()) {
+      await writeAudit(tx, session.amministratore, "USCITA", "Uscita effettuata");
+    }
+    await tx.sessione.deleteMany({ where: { tokenHash: tokenHash(token) } });
+  });
   cookieStore.delete(SESSION_COOKIE);
   redirect("/accedi");
 }

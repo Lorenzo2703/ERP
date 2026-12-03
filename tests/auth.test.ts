@@ -22,6 +22,7 @@ vi.mock("@/lib/prisma", async () => {
 import { currentUser } from "../src/lib/auth";
 import { login, logout } from "../src/app/actions/auth";
 import { movementAction, saveArticleAction, archiveAction } from "../src/app/actions/inventory";
+import { addUserAction } from "../src/app/actions/users";
 import { createPairingAction, listScansAction, sendScanAction, removeScanAction, closePairingAction, importCatalogAction, lookupBarcodeAction } from "../src/app/actions/scanning";
 import { prisma } from "../src/lib/prisma";
 
@@ -44,6 +45,7 @@ describe("autenticazione locale", () => {
     state.cookie = undefined;
     for (const action of [
       () => movementAction({}), () => saveArticleAction({}), () => archiveAction({}),
+      () => addUserAction({}),
       () => createPairingAction(), () => listScansAction({}),
       () => removeScanAction({}), () => closePairingAction({}), () => importCatalogAction([]), () => lookupBarcodeAction("123"),
     ]) {
@@ -70,7 +72,7 @@ describe("autenticazione locale", () => {
   });
   it("crea sessioni opache, controlla scadenza e revoca al logout", async () => {
     expect((await login({ username: "test-admin", password })).ok).toBe(true);
-    expect(await currentUser()).toEqual({ username: "test-admin" });
+    expect(await currentUser()).toEqual({ id: "admin", username: "test-admin" });
     const token = state.cookie!;
     const session = await prisma.sessione.findUniqueOrThrow({ where: { tokenHash: tokenHash(token) } });
     expect(session.tokenHash).not.toBe(token);
@@ -81,5 +83,31 @@ describe("autenticazione locale", () => {
     await expect(logout()).rejects.toThrow("REDIRECT:/accedi");
     expect(state.cookie).toBeUndefined();
     expect(await prisma.sessione.findUnique({ where: { tokenHash: tokenHash(active) } })).toBeNull();
+    expect(await prisma.registroAttivita.findFirst({ where: { azione: "USCITA", actorId: "admin" } })).toMatchObject({ username: "test-admin" });
+  });
+  it("aggiunge account indipendenti e attribuisce le operazioni alla sessione, non ai dati del modulo", async () => {
+    await login({ username: "test-admin", password });
+    const firstToken = state.cookie!;
+    const secondPassword = randomBytes(20).toString("hex");
+    expect(await addUserAction({ username: "second-admin", password: secondPassword })).toMatchObject({ ok: true });
+    expect(await addUserAction({ username: "second-admin", password: secondPassword })).toMatchObject({ ok: false });
+    const second = await prisma.amministratore.findUniqueOrThrow({ where: { username: "second-admin" } });
+    expect(second.passwordHash).not.toBe(secondPassword);
+    expect(await login({ username: "second-admin", password: secondPassword })).toMatchObject({ ok: true });
+    expect(await currentUser()).toEqual({ id: second.id, username: "second-admin" });
+    const data = { codice: "AUDIT-1", nome: "Tracciato", categoria: "Test", unitaMisura: "pz", quantita: "3", scortaMinima: "0", prezzoUnitario: "2", actorId: "admin" };
+    expect(await saveArticleAction(data)).toMatchObject({ ok: true });
+    const article = await prisma.articolo.findUniqueOrThrow({ where: { codice: "AUDIT-1" } });
+    expect(await movementAction({ articoloId: article.id, tipo: "SCARICO", quantita: "1", nota: "Vendita" })).toMatchObject({ ok: true });
+    expect(await saveArticleAction({ ...data, nome: "Aggiornato", quantita: "2" }, { id: article.id, versione: 1 })).toMatchObject({ ok: true });
+    expect(await archiveAction({ id: article.id, versione: 2 })).toMatchObject({ ok: true });
+    const logs = await prisma.registroAttivita.findMany({ where: { entitaId: article.id } });
+    expect(logs.map((row) => row.azione).sort()).toEqual(["ARTICOLO_ARCHIVIATO", "ARTICOLO_CREATO", "ARTICOLO_MODIFICATO", "CARICO", "SCARICO"]);
+    expect(logs.every((row) => row.actorId === second.id && row.username === "second-admin")).toBe(true);
+    await expect(logout()).rejects.toThrow("REDIRECT:/accedi");
+    expect(await prisma.registroAttivita.findFirst({ where: { actorId: second.id, azione: "USCITA" } })).not.toBeNull();
+    expect(await prisma.sessione.findUnique({ where: { tokenHash: tokenHash(firstToken) } })).not.toBeNull();
+    state.cookie = firstToken;
+    expect(await currentUser()).toEqual({ id: "admin", username: "test-admin" });
   });
 });

@@ -74,6 +74,19 @@ describe("SQLite e movimenti", () => {
       await fixture.db.$executeRawUnsafe("DROP TRIGGER fail_movement");
     }
   });
+  it("annulla giacenza e movimento se non può salvare l'autore nel registro", async () => {
+    const article = await create();
+    const before = await fixture.db.registroAttivita.count({ where: { entitaId: article.id } });
+    await fixture.db.$executeRawUnsafe(`CREATE TRIGGER fail_audit BEFORE INSERT ON "RegistroAttivita" BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`);
+    try {
+      await expect(recordMovement(fixture.db, { articoloId: article.id, tipo: "SCARICO", quantita: "1", nota: "" }, { id: "actor", username: "Operatore" })).rejects.toThrow();
+      expect((await fixture.db.articolo.findUniqueOrThrow({ where: { id: article.id } })).quantitaMilli).toBe(10000);
+      expect(await fixture.db.movimento.count({ where: { articoloId: article.id } })).toBe(1);
+      expect(await fixture.db.registroAttivita.count({ where: { entitaId: article.id } })).toBe(before);
+    } finally {
+      await fixture.db.$executeRawUnsafe("DROP TRIGGER fail_audit");
+    }
+  });
   it("impedisce che due scarichi concorrenti consumino la stessa disponibilita", async () => {
     const article = await create({ quantita: "1" });
     const secondConnection = createDatabase(fixture.url);

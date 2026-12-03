@@ -13,7 +13,7 @@ beforeAll(async () => {
   db = new PGlite();
   await db.exec(`
     create role anon; create role authenticated;
-    create schema auth; create table auth.users(id uuid primary key);
+    create schema auth; create table auth.users(id uuid primary key, email text);
     create function auth.uid() returns uuid language sql stable as $$
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
     $$;
@@ -23,8 +23,9 @@ beforeAll(async () => {
   await db.exec(readFileSync("supabase/migrations/20261202000000_inventory.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261202010000_barcode_scanner.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261202020000_public_scanner.sql", "utf8"));
-  await db.query("insert into auth.users values ($1), ($2)", [admin, other]);
+  await db.query("insert into auth.users values ($1,'admin@example.invalid'), ($2,'other@example.invalid')", [admin, other]);
   await db.query("insert into erp_private.admin(user_id) values ($1)", [admin]);
+  await db.exec(readFileSync("supabase/migrations/20261203143000_users_audit.sql", "utf8"));
   await db.exec(`set role authenticated; set request.jwt.claim.sub = '${admin}';`);
 });
 afterAll(async () => { await db?.close(); });
@@ -182,8 +183,36 @@ describe("schema Supabase", () => {
     await expect(db.query("select public.erp_scan_session('create',$1,$2,null,null)", [randomUUID(), "a".repeat(64)])).rejects.toThrow("Non autorizzato");
     await expect(db.query("select public.erp_import_catalog('[]')")).rejects.toThrow("Non autorizzato");
     await expect(db.query("select public.erp_save_article_barcode(null,null,'X','A','B','kg',0,0,0,'123')")).rejects.toThrow("Non autorizzato");
+    expect((await db.query('select * from public."RegistroAttivita"')).rows).toHaveLength(0);
+    await expect(db.query("select public.erp_add_user($1)", [other])).rejects.toThrow("Non autorizzato");
+    await expect(db.query("select public.erp_log_auth('ACCESSO')")).rejects.toThrow("Non autorizzato");
     await db.exec("reset role; set role anon");
     await expect(db.query('select * from public."Articolo"')).rejects.toThrow();
     await expect(db.query("select public.erp_scan_session('create',$1,$2,null,null)", [randomUUID(), "a".repeat(64)])).rejects.toThrow();
+  });
+  it("autorizza più amministratori e registra l'identità verificata senza permettere modifiche al registro", async () => {
+    await db.exec(`reset role; set role authenticated; set request.jwt.claim.sub = '${admin}'`);
+    await db.query("select public.erp_add_user($1)", [other]);
+    try {
+      expect((await db.query("select * from public.erp_list_users()")).rows).toHaveLength(2);
+      await db.exec(`set request.jwt.claim.sub = '${other}'`);
+      await db.query("select public.erp_log_auth('ACCESSO')");
+      await db.query("select public.erp_save_article(null,null,'AUDIT','Articolo audit','Test','pz',3000,0,100)");
+      const article = (await db.query<{ id: string }>('select id from public."Articolo" where codice=$1', ["AUDIT"])).rows[0];
+      await db.query("select public.erp_record_movement($1,'SCARICO',1000,'Vendita')", [article.id]);
+      await db.query("select public.erp_save_article($1,1,'AUDIT','Modificato','Test','pz',2000,0,100)", [article.id]);
+      await db.query("select public.erp_archive_article($1,2)", [article.id]);
+      await db.query("select public.erp_log_auth('USCITA')");
+      const logs = (await db.query<{ actorId: string; username: string; azione: string }>('select "actorId", username, azione from public."RegistroAttivita" where "entitaId"=$1', [article.id])).rows;
+      expect(logs.map((row) => row.azione).sort()).toEqual(["ARTICOLO_ARCHIVIATO", "ARTICOLO_CREATO", "ARTICOLO_MODIFICATO", "CARICO", "SCARICO"]);
+      expect(logs.every((row) => row.actorId === other && row.username === "other@example.invalid")).toBe(true);
+      await expect(db.query('delete from public."RegistroAttivita"')).rejects.toThrow();
+      await expect(db.query('insert into public."RegistroAttivita"(username,azione,dettagli) values ($1,$2,$3)', ["fake", "CARICO", "fake"])).rejects.toThrow();
+      await expect(db.query("select erp_private.write_audit('ACCESSO','fake',null)")).rejects.toThrow();
+    } finally {
+      await db.exec("reset role");
+      await db.query("delete from erp_private.admin where user_id=$1", [other]);
+      await db.exec(`set role authenticated; set request.jwt.claim.sub = '${admin}'`);
+    }
   });
 });

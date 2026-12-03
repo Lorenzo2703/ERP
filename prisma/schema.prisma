@@ -63,6 +63,18 @@ model Amministratore {
   sessioni     Sessione[]
 }
 
+model RegistroAttivita {
+  id        String   @id @default(cuid())
+  actorId   String?
+  username  String
+  azione    String
+  entitaId  String?
+  dettagli  String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt, id])
+}
+
 model Sessione {
   tokenHash        String         @id
   amministratoreId String

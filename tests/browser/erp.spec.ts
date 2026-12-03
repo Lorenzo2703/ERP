@@ -121,6 +121,29 @@ test("alert precompilato e sincronizzazione di una seconda scheda", async ({ pag
   await expect(second.getByRole("textbox", { name: "Cerca per nome o SKU" })).toHaveValue("AL-004");
 });
 
+test("utenti separati con permessi completi e registro delle proprie operazioni", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "Utenti", exact: true }).click();
+  await page.getByLabel("Nome utente", { exact: true }).fill("browser-second-admin");
+  await page.getByLabel("Password iniziale").fill(process.env.E2E_PASSWORD!);
+  await page.getByRole("button", { name: "Aggiungi amministratore", exact: true }).click();
+  await expect(page.getByRole("row").filter({ hasText: "browser-second-admin" })).toBeVisible();
+  await page.getByRole("button", { name: "Esci", exact: true }).click();
+  await expect(page).toHaveURL(/\/accedi$/);
+  await page.getByLabel("Nome utente", { exact: true }).fill("browser-second-admin");
+  await page.getByLabel("Password", { exact: true }).fill(process.env.E2E_PASSWORD!);
+  await page.getByRole("button", { name: "Accedi", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Panoramica", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Utenti", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Aggiungi amministratore", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Registro attività", exact: true }).click();
+  await expect(page.getByRole("row").filter({ hasText: "browser-second-admin" }).filter({ hasText: "Accesso effettuato" })).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "browser-admin" }).filter({ hasText: "Utente aggiunto" })).toBeVisible();
+  await page.getByRole("button", { name: "Esci", exact: true }).click();
+  await expect(page).toHaveURL(/\/accedi$/);
+  await expect(page.getByText("Uscita non riuscita. Riprova.", { exact: true })).toHaveCount(0);
+});
+
 test("statistiche con grafici, periodi, dati accessibili e navigazione mobile", async ({ page }, testInfo) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
