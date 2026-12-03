@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { Analytics } from "@vercel/analytics/next";
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
@@ -19,6 +20,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Providers>
           <Suspense fallback={<p role="status" className="p-8 text-sm text-muted-foreground">Caricamento magazzino...</p>}>{children}</Suspense>
         </Providers>
+        <Analytics />
       </body>
     </html>
   );
