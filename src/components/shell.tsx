@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { unstable_rethrow, usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { flushSync } from "react-dom";
 import { useTheme } from "next-themes";
@@ -166,7 +166,7 @@ export function Shell({ username, children }: { username: string; children: Reac
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-56 flex-col border-r bg-sidebar md:flex">
         <Link href="/" className="flex h-16 items-center gap-2.5 border-b px-6 text-sm font-semibold tracking-tight"><Package className="size-5" />Magazzino<span className="text-xs font-normal text-muted-foreground">ERP</span></Link>
         <div className="py-6"><Navigation /></div>
-        <div className="mt-auto border-t px-6 py-5 text-xs text-muted-foreground">Un negozio. Tutto sotto controllo.</div>
+        <div className="mt-auto border-t px-6 py-5 text-xs text-muted-foreground"></div>
       </aside>
       <div className="md:pl-56">
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b bg-background/95 px-4 backdrop-blur sm:px-8">
@@ -219,7 +219,10 @@ export function Shell({ username, children }: { username: string; children: Reac
             <span className="mx-2 hidden border-l pl-4 text-xs text-muted-foreground lg:inline">{username}</span>
             <Button variant="ghost" size="icon" disabled={pending} aria-label="Esci" onClick={() => startTransition(async () => {
               try { await logout(); }
-              catch { toast.error("Uscita non riuscita. Riprova."); }
+              catch (error) {
+                unstable_rethrow(error);
+                toast.error("Uscita non riuscita. Riprova.");
+              }
             })}><LogOut className="size-4" /></Button>
           </div>
         </header>

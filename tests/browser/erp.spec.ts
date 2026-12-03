@@ -95,6 +95,7 @@ test("catalogo, alert, movimenti, rettifica, archiviazione e temi", async ({ pag
   await expect(page.getByRole("row").filter({ has: page.locator("td") })).toHaveCount(10);
   await page.getByRole("button", { name: "Esci", exact: true }).click();
   await expect(page).toHaveURL(/\/accedi$/);
+  await expect(page.getByText("Uscita non riuscita. Riprova.", { exact: true })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -128,9 +129,42 @@ test("statistiche con grafici, periodi, dati accessibili e navigazione mobile", 
   await login(page);
   await page.getByRole("link", { name: "Statistiche", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Statistiche", exact: true })).toBeVisible();
-  await expect(page.locator('[data-slot="chart"]')).toHaveCount(3);
+  await expect.poll(() => page.locator('[data-slot="chart"]').count()).toBeGreaterThanOrEqual(3);
+  await expect(page.getByRole("heading", { name: "Riordini consigliati", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Articoli e criticità per categoria", exact: true })).toBeVisible();
+  const widgetRegions = page.locator("section[aria-label^='Widget:']");
+  const movementContent = page.getByRole("region", { name: "Widget: Andamento dei movimenti", exact: true });
+  await movementContent.hover();
+  const scrollBeforeWheel = await page.evaluate(() => window.scrollY);
+  await page.mouse.wheel(0, 240);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(scrollBeforeWheel);
+  const originalWidgetOrder = await widgetRegions.evaluateAll((elements) => elements.map((element) => element.getAttribute("aria-label")));
+  await page.getByRole("button", { name: "Sposta Andamento dei movimenti in basso" }).click();
+  const reorderedWidgets = await widgetRegions.evaluateAll((elements) => elements.map((element) => element.getAttribute("aria-label")));
+  expect(reorderedWidgets.indexOf("Widget: Andamento dei movimenti")).toBe(originalWidgetOrder.indexOf("Widget: Andamento dei movimenti") + 1);
+  const movementHandle = page.getByRole("button", { name: "Trascina Andamento dei movimenti per spostarlo" });
+  const reorderDropZone = page.locator('[data-drop-target="before:reorders"]');
+  const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+  await movementHandle.dispatchEvent("dragstart", { dataTransfer });
+  await expect(reorderDropZone).toContainText("Rilascia qui per inserire prima di Riordini consigliati");
+  await reorderDropZone.dispatchEvent("dragover", { dataTransfer });
+  await expect(reorderDropZone).toHaveClass(/border-primary/);
+  await reorderDropZone.dispatchEvent("drop", { dataTransfer });
+  await movementHandle.dispatchEvent("dragend", { dataTransfer });
+  const droppedWidgets = await widgetRegions.evaluateAll((elements) => elements.map((element) => element.getAttribute("aria-label")));
+  expect(droppedWidgets.indexOf("Widget: Andamento dei movimenti")).toBe(droppedWidgets.indexOf("Widget: Riordini consigliati") - 1);
+  await page.getByRole("button", { name: "Nascondi Stato delle scorte" }).click();
+  await expect(page.getByRole("heading", { name: "Stato delle scorte", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Personalizza widget" }).click();
+  await page.getByLabel("Stato delle scorte", { exact: true }).check();
+  await expect(page.getByRole("heading", { name: "Stato delle scorte", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Statistiche", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sposta Andamento dei movimenti in alto" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Stato delle scorte", exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("statistiche-chiaro.png"), fullPage: true });
-  for (const name of ["Andamento dei movimenti", "Valore per categoria", "Stato delle scorte"]) {
+  for (const name of ["Andamento dei movimenti", "Valore per categoria", "Valore stimato degli scarichi per categoria", "Prodotti più scaricati", "Prodotti meno scaricati", "Stato delle scorte"]) {
     await expect(page.getByText(name, { exact: true })).toBeVisible();
   }
   await page.getByText("Mostra dati dei movimenti", { exact: true }).click();

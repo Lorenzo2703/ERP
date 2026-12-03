@@ -48,23 +48,32 @@ export async function getMovements(take?: number) {
   await requireUser();
   if (useSupabase) {
     const client = await createClient();
-    type CloudRow = Omit<Movimento, "createdAt"> & { createdAt: string; articolo: { archivedAt: string | null } };
-    const rows: (Movimento & { articolo: { archivedAt: Date | null } })[] = [];
+    type CloudRow = Omit<Movimento, "createdAt"> & {
+      createdAt: string;
+      articolo: { archivedAt: string | null; categoria: string; prezzoUnitarioCentesimi: number };
+    };
+    const rows: (Movimento & {
+      articolo: { archivedAt: Date | null; categoria: string; prezzoUnitarioCentesimi: number };
+    })[] = [];
     while (take === undefined || rows.length < take) {
       const size = Math.min(1000, take === undefined ? 1000 : take - rows.length);
-      const { data, error } = await client.from("Movimento").select("*, articolo:Articolo!inner(archivedAt)")
+      const { data, error } = await client.from("Movimento").select("*, articolo:Articolo!inner(archivedAt,categoria,prezzoUnitarioCentesimi)")
         .order("createdAt", { ascending: false }).order("id", { ascending: false })
         .range(rows.length, rows.length + size - 1);
       if (error) throw new Error("Lettura movimenti non disponibile.");
       const batch = data as unknown as CloudRow[];
       rows.push(...batch.map((row) => ({ ...row, createdAt: new Date(row.createdAt),
-        articolo: { archivedAt: row.articolo.archivedAt ? new Date(row.articolo.archivedAt) : null } })));
+        articolo: {
+          archivedAt: row.articolo.archivedAt ? new Date(row.articolo.archivedAt) : null,
+          categoria: row.articolo.categoria,
+          prezzoUnitarioCentesimi: row.articolo.prezzoUnitarioCentesimi,
+        } })));
       if (batch.length === 0) break;
     }
     return rows;
   }
   return (await import("./prisma")).prisma.movimento.findMany({
     take, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    include: { articolo: { select: { archivedAt: true } } },
+    include: { articolo: { select: { archivedAt: true, categoria: true, prezzoUnitarioCentesimi: true } } },
   });
 }
