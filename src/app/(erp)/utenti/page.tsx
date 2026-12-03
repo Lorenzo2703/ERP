@@ -1,4 +1,7 @@
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { AddUserForm } from "@/components/add-user-form";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getUsers } from "@/lib/activity";
@@ -9,6 +12,7 @@ export const metadata = { title: "Utenti" };
 export default async function UsersPage() {
   const users = await getUsers();
   return <>
+    <div><Button asChild variant="ghost" size="sm"><Link href="/impostazioni"><ArrowLeft className="size-4" />Impostazioni</Link></Button></div>
     <div><h1 className="text-2xl font-semibold tracking-tight">Utenti</h1><p className="mt-1 text-sm text-muted-foreground">Account personali per sapere chi esegue ogni operazione. Tutti gli utenti hanno gli stessi permessi amministrativi.</p></div>
     <Card className="shadow-none">
       <CardHeader><CardTitle>Aggiungi amministratore</CardTitle><CardDescription>{useSupabase

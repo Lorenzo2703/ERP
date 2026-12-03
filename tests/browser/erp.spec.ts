@@ -123,7 +123,8 @@ test("alert precompilato e sincronizzazione di una seconda scheda", async ({ pag
 
 test("utenti separati con permessi completi e registro delle proprie operazioni", async ({ page }) => {
   await login(page);
-  await page.getByRole("link", { name: "Utenti", exact: true }).click();
+  await page.getByRole("navigation", { name: "Navigazione principale" }).getByRole("link", { name: "Impostazioni", exact: true }).click();
+  await page.getByRole("link", { name: "Gestisci utenti", exact: true }).click();
   await page.getByLabel("Nome utente", { exact: true }).fill("browser-second-admin");
   await page.getByLabel("Password iniziale").fill(process.env.E2E_PASSWORD!);
   await page.getByRole("button", { name: "Aggiungi amministratore", exact: true }).click();
@@ -134,14 +135,49 @@ test("utenti separati con permessi completi e registro delle proprie operazioni"
   await page.getByLabel("Password", { exact: true }).fill(process.env.E2E_PASSWORD!);
   await page.getByRole("button", { name: "Accedi", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Panoramica", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Utenti", exact: true }).click();
+  await page.getByRole("navigation", { name: "Navigazione principale" }).getByRole("link", { name: "Impostazioni", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Account", exact: true })).toContainText("browser-second-admin");
+  await page.getByRole("link", { name: "Gestisci utenti", exact: true }).click();
   await expect(page.getByRole("button", { name: "Aggiungi amministratore", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Registro attività", exact: true }).click();
+  await page.getByRole("main").getByRole("link", { name: "Impostazioni", exact: true }).click();
+  await page.getByRole("link", { name: "Apri registro attività", exact: true }).click();
   await expect(page.getByRole("row").filter({ hasText: "browser-second-admin" }).filter({ hasText: "Accesso effettuato" })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "browser-admin" }).filter({ hasText: "Utente aggiunto" })).toBeVisible();
   await page.getByRole("button", { name: "Esci", exact: true }).click();
   await expect(page).toHaveURL(/\/accedi$/);
   await expect(page.getByText("Uscita non riuscita. Riprova.", { exact: true })).toHaveCount(0);
+});
+
+test("impostazioni con account, accesso protetto e navigazione mobile", async ({ page }, testInfo) => {
+  await page.goto("/impostazioni");
+  await expect(page).toHaveURL(/\/accedi$/);
+  await login(page);
+  const navigation = page.getByRole("navigation", { name: "Navigazione principale" });
+  await expect(navigation.getByRole("link", { name: "Utenti", exact: true })).toHaveCount(0);
+  await expect(navigation.getByRole("link", { name: "Registro attività", exact: true })).toHaveCount(0);
+  await navigation.getByRole("link", { name: "Impostazioni", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Impostazioni", exact: true })).toBeVisible();
+  const account = page.getByRole("region", { name: "Account", exact: true });
+  await expect(account.getByText("browser-admin", { exact: true })).toBeVisible();
+  await expect(account.getByText("Amministratore", { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("impostazioni.png"), fullPage: true });
+  await page.getByRole("link", { name: "Gestisci utenti", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Utenti", exact: true })).toBeVisible();
+  await expect(navigation.getByRole("link", { name: "Impostazioni", exact: true })).toHaveAttribute("aria-current", "location");
+  await page.getByRole("main").getByRole("link", { name: "Impostazioni", exact: true }).click();
+  await page.getByRole("link", { name: "Apri registro attività", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Registro attività", exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Apri navigazione" }).click();
+  await page.getByRole("dialog").getByRole("link", { name: "Impostazioni", exact: true }).click();
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await expect(account.getByText("browser-admin", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Apri registro attività", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Registro attività", exact: true })).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "Impostazioni", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Impostazioni", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("impostazioni-mobile.png"), fullPage: true });
 });
 
 test("statistiche con grafici, periodi, dati accessibili e navigazione mobile", async ({ page }, testInfo) => {

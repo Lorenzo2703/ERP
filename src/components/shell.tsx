@@ -5,7 +5,7 @@ import { unstable_rethrow, usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { flushSync } from "react-dom";
 import { useTheme } from "next-themes";
-import { ArrowDownUp, Bell, ChartNoAxesCombined, ChevronRight, ClipboardList, LayoutDashboard, LogOut, Menu, Moon, Package, Sun, Trash2, Users } from "lucide-react";
+import { ArrowDownUp, Bell, ChartNoAxesCombined, ChevronRight, LayoutDashboard, LogOut, Menu, Moon, Package, Settings, Sun, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { logout } from "@/app/actions/auth";
 import { quantity } from "@/lib/numbers";
@@ -20,9 +20,13 @@ const links = [
   { href: "/articoli", label: "Articoli", icon: Package },
   { href: "/movimenti", label: "Movimenti", icon: ArrowDownUp },
   { href: "/statistiche", label: "Statistiche", icon: ChartNoAxesCombined },
-  { href: "/utenti", label: "Utenti", icon: Users },
-  { href: "/attivita", label: "Registro attività", icon: ClipboardList },
+  { href: "/impostazioni", label: "Impostazioni", icon: Settings },
 ];
+
+const settingsPageTitles: Record<string, string> = {
+  "/utenti": "Utenti",
+  "/attivita": "Registro attività",
+};
 
 const READ_NOTIFICATIONS_KEY = "magazzino:read-low-stock-notifications";
 const DISMISSED_NOTIFICATIONS_KEY = "magazzino:dismissed-low-stock-notifications";
@@ -36,10 +40,13 @@ function isNotificationVersionMap(value: unknown): value is Record<string, numbe
 function Navigation({ close }: { close?: () => void }) {
   const pathname = usePathname();
   return <nav className="space-y-1 px-3" aria-label="Navigazione principale">
-    {links.map(({ href, label, icon: Icon }) => <Link key={href} href={href} onClick={close} aria-current={pathname === href ? "page" : undefined}
-      className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-colors ${pathname === href ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"}`}>
-      <Icon className="size-4" />{label}
-    </Link>)}
+    {links.map(({ href, label, icon: Icon }) => {
+      const active = pathname === href || (href === "/impostazioni" && Boolean(settingsPageTitles[pathname]));
+      return <Link key={href} href={href} onClick={close} aria-current={pathname === href ? "page" : active ? "location" : undefined}
+        className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-colors ${active ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"}`}>
+        <Icon className="size-4" />{label}
+      </Link>;
+    })}
   </nav>;
 }
 
@@ -182,7 +189,11 @@ export function Shell({ username, children }: { username: string; children: Reac
             </Sheet>
             <span className="hidden text-sm text-muted-foreground sm:inline">Il tuo negozio</span>
             <ChevronRight className="hidden size-3.5 text-muted-foreground sm:block" />
-            <span className="text-sm font-medium">{links.find((link) => link.href === pathname)?.label ?? "Magazzino"}</span>
+            {settingsPageTitles[pathname] ? <>
+              <Link href="/impostazioni" className="hidden text-sm text-muted-foreground hover:text-foreground sm:inline">Impostazioni</Link>
+              <ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground sm:block" />
+              <span className="text-sm font-medium">{settingsPageTitles[pathname]}</span>
+            </> : <span className="text-sm font-medium">{links.find((link) => link.href === pathname)?.label ?? "Magazzino"}</span>}
           </div>
           <div className="flex items-center gap-1 sm:gap-2">
             <Button size="icon" variant="ghost" aria-label="Cambia tema" onClick={(event) => toggleTheme(event.currentTarget)}>

@@ -1,6 +1,6 @@
 # Magazzino · ERP
 
-ERP per un piccolo negozio, con interfaccia italiana e tema chiaro/scuro. Pagine: **Panoramica**, **Articoli**, **Movimenti**, **Statistiche**, **Utenti**, **Registro attività**.
+ERP per un piccolo negozio, con interfaccia italiana e tema chiaro/scuro. Pagine: **Panoramica**, **Articoli**, **Movimenti**, **Statistiche**, **Impostazioni**. La voce **Impostazioni**, con icona a ingranaggio, raccoglie l'account collegato e i suoi permessi, **Utenti** e **Registro attività**, anche su mobile.
 
 Next.js App Router con TypeScript, Tailwind CSS, shadcn/ui (Radix), Lucide, Sonner, Zod e react-hook-form. Prisma 7 con adapter better-sqlite3 salva tutti i dati nel file **dev.db** nella radice del progetto. Non servono account cloud, container o database esterni.
 
@@ -47,10 +47,10 @@ Ogni persona usa credenziali proprie; **tutti gli account autorizzati sono ammin
 
 ### Aggiungere una persona
 
-- **Supabase:** nel dashboard, Authentication → Users, crea un account email/password confermato e copia il suo UUID. Nell'ERP apri **Utenti**, incolla l'UUID e premi **Aggiungi amministratore**. La sola creazione in Auth non concede accesso al magazzino. Mantieni disabilitata la registrazione pubblica; nessuna chiave service-role viene aggiunta all'app.
-- **SQLite:** apri **Utenti** e inserisci un nome utente univoco e una password di 12–128 caratteri. Le password sono salvate solo come hash. Il comando `npm run admin:setup` continua a configurare il solo account principale, revocandone le sessioni senza eliminare gli altri account o le loro sessioni.
+- **Supabase:** nel dashboard, Authentication → Users, crea un account email/password confermato e copia il suo UUID. Nell'ERP apri **Impostazioni → Gestisci utenti**, incolla l'UUID e premi **Aggiungi amministratore**. La sola creazione in Auth non concede accesso al magazzino. Mantieni disabilitata la registrazione pubblica; nessuna chiave service-role viene aggiunta all'app.
+- **SQLite:** apri **Impostazioni → Gestisci utenti** e inserisci un nome utente univoco e una password di 12–128 caratteri. Le password sono salvate solo come hash. Il comando `npm run admin:setup` continua a configurare il solo account principale, revocandone le sessioni senza eliminare gli altri account o le loro sessioni.
 
-Il **Registro attività** mostra le ultime 200 operazioni con utente, data italiana, tipo e dettagli: creazione/modifica/archiviazione articoli, carichi (inclusi iniziali), scarichi e rettifiche, account aggiunti, accessi riusciti dall'app e uscite richieste. Ogni modifica di inventario e la sua registrazione sono atomiche: se il registro non può essere scritto, l'operazione non viene salvata. Su Supabase i trigger coprono anche le chiamate RPC dirette; l'autore deriva dall'identità autenticata, non dal modulo. Il registro è di sola lettura nell'app e per i client Supabase.
+Il **Registro attività**, accessibile da **Impostazioni → Apri registro attività**, mostra le ultime 200 operazioni con utente, data italiana, tipo e dettagli: creazione/modifica/archiviazione articoli, carichi (inclusi iniziali), scarichi e rettifiche, account aggiunti, accessi riusciti dall'app e uscite richieste. Ogni modifica di inventario e la sua registrazione sono atomiche: se il registro non può essere scritto, l'operazione non viene salvata. Su Supabase i trigger coprono anche le chiamate RPC dirette; l'autore deriva dall'identità autenticata, non dal modulo. Il registro è di sola lettura nell'app e per i client Supabase.
 
 Lo storico precedente alla migrazione non può essere attribuito retroattivamente; seed e importazioni amministrative sono segnati come **Sistema**. Una richiesta di uscita cloud viene registrata prima di contattare Auth e non dimostra da sola la revoca riuscita; scadenze automatiche e login effettuati fuori dall'app non vengono registrati da questa vista. Per gli eventi Auth completi usa i log Supabase. Non vengono memorizzati password o token nel registro.
 
